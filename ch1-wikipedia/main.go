@@ -7,25 +7,55 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 )
 
-type Data struct {
-	// struct tags keeps json mapping explicit, used to pick a few specific fields out of a large JSON
+// RecentChange is the single event from Wikimedia events fetched
+type RecentChange struct {
+	// The json tags map Wikimedia's field names to ours. Fields we don't list are ignored.
 	Bot       bool   `json:"bot"`
 	User      string `json:"user"`
 	ServerURL string `json:"server_url"`
+}
+
+// Stats holds the live data counters built from the events.
+type Stats struct {
+	// mu guards the fields below
+	mu           sync.Mutex
+	msgCount     int
+	users        map[string]bool
+	bots         int
+	nonBots      int
+	serverCounts map[string]int
+}
+
+// stats is the shared instance. maps should be initialized before writing to it.
+var stats = Stats{
+	serverCounts: make(map[string]int),
+	users:        make(map[string]bool),
 }
 
 func statusHandler(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "Hi there, from server!")
 }
 
+func statsHandler(w http.ResponseWriter, r *http.Request) {
+	stats.mu.Lock()
+	defer stats.mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+}
+
 func main() {
-	// fetch data in separate thread to avoid blocking this main thread
+	// run the stream reader in its own goroutine so it doesn't block the server
 	go fetchWikipediaUrl()
 
-	// server listening to /status endpoint
+	// register /status endpoint
 	http.HandleFunc("/status", statusHandler)
+
+	// register /stats endpoint
+	http.HandleFunc("/stats", statsHandler)
+
 	port := ":7000"
 	log.Printf("Starting server on %s", port)
 
@@ -60,15 +90,15 @@ func fetchWikipediaUrl() {
 		scanner := bufio.NewScanner(resp.Body)
 
 		for scanner.Scan() {
-			data := scanner.Text()
-			if data != "" {
-				parseData(data)
+			line := scanner.Text()
+			if line != "" {
+				parse(line)
 			}
 		}
 
-		serr := scanner.Err()
-		if serr != nil {
-			log.Printf("Stream stopped due to an error: %v", serr)
+		scanErr := scanner.Err()
+		if scanErr != nil {
+			log.Printf("Stream stopped due to an error: %v", scanErr)
 		} else {
 			log.Println("Stream closed by server.")
 		}
@@ -78,18 +108,35 @@ func fetchWikipediaUrl() {
 
 }
 
-func parseData(data string) {
-	if strings.HasPrefix(data, "data: ") {
-		jdata := strings.TrimPrefix(data, "data:")
+func parse(line string) {
+	if strings.HasPrefix(line, "data:") {
+		payload := strings.TrimPrefix(line, "data:")
 
-		var d Data
-		err := json.Unmarshal([]byte(jdata), &d)
+		var change RecentChange
+		err := json.Unmarshal([]byte(payload), &change)
 		if err != nil {
 			log.Printf("Error parsing json: %v", err)
 		} else {
-
-			log.Printf("%+v", d)
+			recordStats(change)
 		}
+	}
+
+}
+
+func recordStats(change RecentChange) {
+	stats.mu.Lock()
+	defer stats.mu.Unlock()
+
+	stats.msgCount++
+	if change.Bot {
+		stats.bots++
+	} else {
+		stats.nonBots++
+	}
+
+	stats.users[change.User] = true
+	if change.ServerURL != "" {
+		stats.serverCounts[change.ServerURL]++
 	}
 
 }
