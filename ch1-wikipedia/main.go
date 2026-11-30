@@ -2,10 +2,19 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 )
+
+type Data struct {
+	// struct tags keeps json mapping explicit, used to pick a few specific fields out of a large JSON
+	Bot       bool   `json:"bot"`
+	User      string `json:"user"`
+	ServerURL string `json:"server_url"`
+}
 
 func statusHandler(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "Hi there, from server!")
@@ -53,7 +62,7 @@ func fetchWikipediaUrl() {
 		for scanner.Scan() {
 			data := scanner.Text()
 			if data != "" {
-				log.Print(data)
+				parseData(data)
 			}
 		}
 
@@ -65,6 +74,22 @@ func fetchWikipediaUrl() {
 		}
 	} else {
 		log.Println("status code fetched", resp.Status)
+	}
+
+}
+
+func parseData(data string) {
+	if strings.HasPrefix(data, "data: ") {
+		jdata := strings.TrimPrefix(data, "data:")
+
+		var d Data
+		err := json.Unmarshal([]byte(jdata), &d)
+		if err != nil {
+			log.Printf("Error parsing json: %v", err)
+		} else {
+
+			log.Printf("%+v", d)
+		}
 	}
 
 }
