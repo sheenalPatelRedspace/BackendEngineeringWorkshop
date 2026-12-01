@@ -39,11 +39,38 @@ func statusHandler(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "Hi there, from server!")
 }
 
-func statsHandler(w http.ResponseWriter, r *http.Request) {
-	stats.mu.Lock()
-	defer stats.mu.Unlock()
+// RespStats JSON returned by stats
+type RespStats struct {
+	MsgCount     int            `json:"message_count"`
+	Users        int            `json:"distinct_users"`
+	Bots         int            `json:"bots"`
+	NonBots      int            `json:"non_bots"`
+	ServerCounts map[string]int `json:"server_counts"`
+}
 
+func statsHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	err := json.NewEncoder(w).Encode(stats.prepareResponse())
+	if err != nil {
+		log.Printf("Error: %v", err)
+	}
+}
+
+func (s *Stats) prepareResponse() RespStats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	serverCounts := make(map[string]int, len(s.serverCounts))
+	for key, value := range s.serverCounts {
+		serverCounts[key] = value
+	}
+
+	return RespStats{
+		MsgCount:     s.msgCount,
+		Users:        len(s.users),
+		Bots:         s.bots,
+		NonBots:      s.nonBots,
+		ServerCounts: serverCounts,
+	}
 }
 
 func main() {
