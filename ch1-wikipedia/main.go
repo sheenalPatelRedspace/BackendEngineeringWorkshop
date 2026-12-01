@@ -30,11 +30,17 @@ type Stats struct {
 }
 
 // stats is the shared instance. maps should be initialized before writing to it.
-var stats = Stats{
-	serverCounts: make(map[string]int),
-	users:        make(map[string]bool),
+var stats = newStats()
+
+// newStats creates an empty Stats with its maps ready to use.
+func newStats() *Stats {
+	return &Stats{
+		serverCounts: make(map[string]int),
+		users:        make(map[string]bool),
+	}
 }
 
+// statusHandler replies with a short message to show the server is running.
 func statusHandler(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "Hi there, from server!")
 }
@@ -48,6 +54,7 @@ type RespStats struct {
 	ServerCounts map[string]int `json:"server_counts"`
 }
 
+// statsHandler replies with the current stats as JSON.
 func statsHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	err := json.NewEncoder(w).Encode(stats.prepareResponse())
@@ -56,6 +63,8 @@ func statsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// prepareResponse takes a copy of the stats while holding the lock, so the caller
+// can read it safely afterwards.
 func (s *Stats) prepareResponse() RespStats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -73,6 +82,7 @@ func (s *Stats) prepareResponse() RespStats {
 	}
 }
 
+// main starts the stream reader in the background, then starts the web server.
 func main() {
 	// run the stream reader in its own goroutine so it doesn't block the server
 	go fetchWikipediaUrl()
@@ -92,6 +102,7 @@ func main() {
 	}
 }
 
+// fetchWikipediaUrl connects to the Wikimedia stream and reads it line by line.
 func fetchWikipediaUrl() {
 	url := "https://stream.wikimedia.org/v2/stream/recentchange"
 
@@ -135,6 +146,8 @@ func fetchWikipediaUrl() {
 
 }
 
+// parse reads one line from the stream. If it is a data line, it turns the JSON
+// into a RecentChange and records it.
 func parse(line string) {
 	if strings.HasPrefix(line, "data:") {
 		payload := strings.TrimPrefix(line, "data:")
@@ -144,26 +157,27 @@ func parse(line string) {
 		if err != nil {
 			log.Printf("Error parsing json: %v", err)
 		} else {
-			recordStats(change)
+			stats.recordStats(change)
 		}
 	}
 
 }
 
-func recordStats(change RecentChange) {
-	stats.mu.Lock()
-	defer stats.mu.Unlock()
+// recordStats adds one event to s. It's safe to call from multiple goroutines.
+func (s *Stats) recordStats(change RecentChange) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	stats.msgCount++
+	s.msgCount++
 	if change.Bot {
-		stats.bots++
+		s.bots++
 	} else {
-		stats.nonBots++
+		s.nonBots++
 	}
 
-	stats.users[change.User] = true
+	s.users[change.User] = true
 	if change.ServerURL != "" {
-		stats.serverCounts[change.ServerURL]++
+		s.serverCounts[change.ServerURL]++
 	}
 
 }
