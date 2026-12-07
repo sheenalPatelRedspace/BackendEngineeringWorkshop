@@ -8,7 +8,7 @@ simple statistics in memory. It uses only the Go standard library.
 
 ## What it does
 
-- Listens on port `7000`.
+- Listens on port `7000`. (the port is read from the config file)
 - Connects to <https://stream.wikimedia.org/v2/stream/recentchange> in the background.
 - Reads each event, keeps a few counters, and serves them over HTTP.
 - If the stream fails or the server closes it, waits 5 seconds and connects again.
@@ -101,6 +101,81 @@ go test -v -race ./...
    only then the handler encodes the copy as JSON. The server counts map is copied too, so
    a slow client can never block the stream or race with it.
 
-
-
 # Chapter 2: Docker
+
+This chapter is about learning Docker and using it to run the Chapter 1 Wikipedia application inside a container.
+
+## Build Docker image
+
+Run this command from the repository root:
+
+```bash
+docker build -t wiki-stats .
+```
+
+## Run the application
+
+```bash
+docker run --rm -p 7000:7000 wiki-stats
+```
+
+The application will run inside the container on port `7000`.
+
+## Check the endpoints
+
+Check if the application is running:
+
+```bash
+curl http://localhost:7000/status
+```
+
+Check the Wikipedia stream statistics:
+
+```bash
+curl http://localhost:7000/stats
+```
+
+## Run without Docker
+
+Run the application directly using Go:
+
+```bash
+go run ./ch1-wikipedia -config ch1-wikipedia/config.json
+```
+
+## Docker build details
+
+This project uses a multi-stage Docker build.
+
+- **Builder stage:** Uses the Go image to build the application.
+- **Final stage:** Uses `scratch` and copies only the application binary, SSL certificates and config file.
+
+This keeps the final Docker image smaller.
+
+## Image size comparison
+
+| Build type         |  Image size |
+| ------------------ | ----------: |
+| Single-stage build |     1.45 GB |
+| Multi-stage build  | About 15 MB |
+
+## Configuration
+
+The application settings are stored in:
+
+`ch1-wikipedia/config.json`
+
+The config file contains:
+
+- **port**: Port on which the server listens.
+- **stream_url**: Wikimedia Recent Changes stream URL.
+- **user_agent**: User-Agent value used when connecting to the stream.
+
+The application uses the `-config` flag to specify which config file to load.
+
+By default, it looks for `config.json` in the current working directory.
+
+## Note
+
+- Config is copied into the image. If the config settings change, the Docker image needs to be rebuilt.
+- SSL certificates are included because the application connects to Wikimedia using HTTPS.
