@@ -23,12 +23,14 @@ RUN CGO_ENABLED=0 go build -o wiki-stat ./ch1-wikipedia
 # Start a new, empty image without Go or other extra tools
 FROM scratch
 
-
 # Copy the compiled Go executable from the builder stage
 COPY --from=builder /app/wiki-stat /app/wiki-stat
 
 # Copy SSL certificates from the builder stage so the application can make secure HTTPS connections
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 
+# Copy config file
+COPY --from=builder /app/ch1-wikipedia/config.json /ch1-wikipedia/config.json
+
 # Run the application when the container starts
-CMD ["/app/wiki-stat"]
+CMD ["/app/wiki-stat", "-config=/ch1-wikipedia/config.json"]
