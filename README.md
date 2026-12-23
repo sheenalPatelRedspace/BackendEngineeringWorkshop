@@ -11,6 +11,20 @@ simple statistics in memory. It uses only the Go standard library.
 - Listens on port `7000`.
 - Connects to <https://stream.wikimedia.org/v2/stream/recentchange> in the background.
 - Reads each event, keeps a few counters, and serves them over HTTP.
+- If the stream fails or the server closes it, waits 5 seconds and connects again.
+
+## Project layout
+
+```
+ch1-wikipedia/
+  config.json                  # settings: port, stream URL, User-Agent
+  cmd/wikistats/main.go        # wiring only: starts the stream and the server
+  internal/config/config.go    # loads config.json and checks each value
+  internal/stats/change.go     # RecentChange: one event
+  internal/stats/stats.go      # Stats, Record, Snapshot
+  internal/stream/consumer.go  # connects, reconnects, reads and parses lines
+  internal/api/handlers.go     # /status and /stats handlers
+```
 
 ## Endpoints
 
@@ -47,11 +61,14 @@ curl -i localhost:7000/stats
 
 ## Run it
 
-From this folder:
+From ch1-wikipedia folder:
 
 ```bash
-go run .
+go run ./cmd/wikistats
 ```
+
+The settings come from `config.json` (port, stream URL, User-Agent). The program stops
+at startup if one of them is missing or empty. Use `-config path/to/file.json` to pick another file.
 
 Then in another terminal:
 
@@ -65,21 +82,21 @@ Stop it with `Ctrl+C`.
 ## Test it
 
 ```bash
-go test -v -race .
+go test -v -race ./...
 ```
 
 `-race` turns on Go's race detector, which reports unsafe access to shared data.
 
 ## How it works
 
-1. `main` starts the stream reader in its own goroutine, then starts the web server.
-2. The reader reads the stream line by line. Lines starting with `data:` hold the JSON.
-3. Each event is parsed into a `RecentChange` and added to the shared `Stats`.
-4. `Stats` is protected by a `sync.Mutex`, because the reader goroutine writes to it
+1. `main` loads `config.json`, starts `stream.ConsumeStream` in its own goroutine, then starts the web server.
+2. `ConsumeStream` connects, reads the stream line by line, and reconnects after 5 seconds if the connection fails or closes.
+3. Lines starting with `data:` hold the JSON. `parseLine` turns one into a `RecentChange`, and `handleLine` passes it to `Record`.
+4. `Stats` is protected by a `sync.Mutex`, because the stream goroutine writes to it
    while HTTP request goroutines read from it.
-5. `/stats` takes a copy (a snapshot) of the numbers while holding the lock, releases
-   it, and only then encodes the copy as JSON. The server counts map is copied too, so
-   a slow client can never block the reader or race with it.
+5. `Snapshot` takes a copy of the numbers while holding the lock, releases it, and
+   only then the handler encodes the copy as JSON. The server counts map is copied too, so
+   a slow client can never block the stream or race with it.
 
 
 

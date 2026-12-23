@@ -1,0 +1,5 @@
+{
+    "port": ":7000",
+    "stream_url": "https://stream.wikimedia.org/v2/stream/recentchange",
+    "user_agent": "BackendWorkshopWikiApp/1.0 (backendworkshop@email.com)"
+}

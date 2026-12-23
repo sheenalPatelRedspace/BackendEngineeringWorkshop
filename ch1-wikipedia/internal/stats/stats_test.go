@@ -1,11 +1,14 @@
-package main
+package stats
 
-import "testing"
+import (
+	"sync"
+	"testing"
+)
 
 func TestRecordStats(t *testing.T) {
 
-	// 1. create newStats
-	s := newStats()
+	// 1. create NewStats
+	s := NewStats()
 
 	// 2. slice of events
 	events := []RecentChange{
@@ -27,7 +30,7 @@ func TestRecordStats(t *testing.T) {
 	}
 
 	// 3. expected stats manually calculated
-	expectedStats := RespStats{
+	expectedStats := Snapshot{
 		MsgCount: 3,
 		Users:    2,
 		Bots:     1,
@@ -40,11 +43,11 @@ func TestRecordStats(t *testing.T) {
 
 	// 4. Record each event into the stats
 	for _, event := range events {
-		s.recordStats(event)
+		s.Record(event)
 	}
 
-	// 5. call prepareResponse to take a snapshot and prepare a response
-	gotStats := s.prepareResponse()
+	// 5. call Snapshot to take a copy of the stats
+	gotStats := s.Snapshot()
 
 	// 6. compare each values from what we got and what was expected
 	if gotStats.MsgCount != expectedStats.MsgCount {
@@ -70,4 +73,39 @@ func TestRecordStats(t *testing.T) {
 		}
 	}
 
+}
+
+// TestConcurrentAccess runs writers and readers at the same time.
+// Run it with -race: the race detector only reports races that happen during the run.
+func TestConcurrentAccess(t *testing.T) {
+	const writers = 10
+	const eventsPerWriter = 200
+
+	s := NewStats()
+	var wg sync.WaitGroup
+
+	for i := 0; i < writers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < eventsPerWriter; j++ {
+				s.Record(RecentChange{User: "user", ServerURL: "https://a.org"})
+			}
+		}()
+	}
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for j := 0; j < 100; j++ {
+			_ = s.Snapshot()
+		}
+	}()
+
+	wg.Wait()
+
+	got := s.Snapshot()
+	if got.MsgCount != writers*eventsPerWriter {
+		t.Errorf("MsgCount: got %d, want %d", got.MsgCount, writers*eventsPerWriter)
+	}
 }
