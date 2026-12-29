@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -41,16 +40,15 @@ func TestIntegration(t *testing.T) {
 	}))
 	defer fakeWikimedia.Close()
 
-	// config file pointing at the fake stream
-	configPath := filepath.Join(t.TempDir(), "config.json")
-	configJSON := `{"port": ":7000", "stream_url": "` + fakeWikimedia.URL + `", "user_agent": "integration-test/1.0"}`
-	if err := os.WriteFile(configPath, []byte(configJSON), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// settings pointing at the fake stream, taken from the environment
+	t.Setenv("SERVER_PORT", "7000")
+	t.Setenv("WIKI_URL", fakeWikimedia.URL)
+	t.Setenv("WIKI_USER_AGENT", "integration-test/1.0")
 
-	cfg, err := config.LoadConfig(configPath)
+	// no .env file here, so the environment values are used
+	cfg, err := config.LoadConfig(filepath.Join(t.TempDir(), "missing.env"))
 	if err != nil {
-		t.Fatalf("config.Load: %v", err)
+		t.Fatalf("config.LoadConfig: %v", err)
 	}
 
 	// the real wiring: stats, stream reader, and HTTP handlers
@@ -59,7 +57,7 @@ func TestIntegration(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		stream.ConsumeStream(ctx, cfg.StreamURL, cfg.UserAgent, st, time.Millisecond)
+		stream.ConsumeStream(ctx, cfg.StreamURL, cfg.UserAgent, st, time.Millisecond, time.Second)
 	}()
 
 	server := httptest.NewServer(newHandler(st))

@@ -74,14 +74,35 @@ func waitFor(t *testing.T, cond func() bool) {
 }
 
 // startConsume runs ConsumeStream in a goroutine.
-func startConsume(url string, rec Recorder) (context.CancelFunc, <-chan struct{}) {
+func startConsume(url string, rec Recorder, idleTimeout time.Duration) (context.CancelFunc, <-chan struct{}) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		ConsumeStream(ctx, url, "test-agent", rec, time.Millisecond)
+		ConsumeStream(ctx, url, "test-agent", rec, time.Millisecond, idleTimeout)
 	}()
 	return cancel, done
+}
+
+func TestConsumeStreamIdleTimeout(t *testing.T) {
+	var hits atomic.Int32
+
+	// each connection sends one event, then goes silent and stays open
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Write([]byte(aliceLine))
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	rec := &fakeRecorder{}
+	cancel, done := startConsume(server.URL, rec, 50*time.Millisecond)
+
+	// the silent connection must be dropped and a new one made
+	waitFor(t, func() bool { return hits.Load() >= 2 })
+	cancel()
+	<-done
 }
 
 func TestConsumeStreamReconnects(t *testing.T) {
@@ -95,7 +116,7 @@ func TestConsumeStreamReconnects(t *testing.T) {
 	defer server.Close()
 
 	rec := &fakeRecorder{}
-	cancel, done := startConsume(server.URL, rec)
+	cancel, done := startConsume(server.URL, rec, time.Second)
 
 	waitFor(t, func() bool { return rec.count() >= 2 })
 	cancel()
@@ -119,7 +140,7 @@ func TestConsumeStreamRetriesAfterBadStatus(t *testing.T) {
 	defer server.Close()
 
 	rec := &fakeRecorder{}
-	cancel, done := startConsume(server.URL, rec)
+	cancel, done := startConsume(server.URL, rec, time.Second)
 
 	waitFor(t, func() bool { return rec.count() >= 1 })
 	cancel()

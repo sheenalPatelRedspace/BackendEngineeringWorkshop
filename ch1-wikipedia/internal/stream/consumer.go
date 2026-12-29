@@ -19,31 +19,32 @@ type Recorder interface {
 }
 
 // ConsumeStream connects to the Wikimedia stream and reads it line by line.
-// When the connection ends or fails, it waits retryDelay and connects again,
-// until ctx is cancelled.
-func ConsumeStream(ctx context.Context, url string, useragent string, rec Recorder, retryDelay time.Duration) {
-	for {
-		err := readStream(ctx, url, useragent, rec)
-		if ctx.Err() != nil {
-			return
-		}
+// When the connection ends, fails, or sends nothing for idleTimeout, it waits
+// retryDelay and connects again, until ctx is cancelled.
+func ConsumeStream(ctx context.Context, url string, useragent string, rec Recorder, retryDelay, idleTimeout time.Duration) {
+	for ctx.Err() == nil {
+		err := readStream(ctx, url, useragent, rec, idleTimeout)
 		if err != nil {
 			log.Printf("Stream stopped, retrying: %v", err)
 		} else {
 			log.Println("Stream closed by server, retrying.")
 		}
 
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(retryDelay):
-		}
+		// wait before connecting again
+		time.Sleep(retryDelay)
 	}
 }
 
 // readStream connects once and reads lines until the stream ends.
+// If no line arrives for idleTimeout, it cancels the request so the read stops.
 // It returns an error instead of stopping the program.
-func readStream(ctx context.Context, url string, useragent string, rec Recorder) error {
+func readStream(parent context.Context, url string, useragent string, rec Recorder, idleTimeout time.Duration) error {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+
+	idle := time.AfterFunc(idleTimeout, cancel)
+	defer idle.Stop()
+
 	//1. build the request in memory
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
@@ -66,6 +67,7 @@ func readStream(ctx context.Context, url string, useragent string, rec Recorder)
 	//3. read the response
 	scanner := bufio.NewScanner(resp.Body)
 	for scanner.Scan() {
+		idle.Reset(idleTimeout)
 		line := scanner.Text()
 		if line != "" {
 			if err := handleLine(line, rec); err != nil {

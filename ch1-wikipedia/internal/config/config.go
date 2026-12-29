@@ -1,50 +1,61 @@
 package config
 
 import (
-	"encoding/json"
+	"bufio"
 	"fmt"
 	"os"
 	"strings"
 )
 
-// ConfigData maps keys from config.json file
+// ConfigData holds the settings, read from environment variables.
 type ConfigData struct {
-	// The json tags map Config file's field names to ours. Fields we don't list are ignored.
-	Port      string `json:"port"`
-	StreamURL string `json:"stream_url"`
-	UserAgent string `json:"user_agent"`
+	Port      string
+	StreamURL string
+	UserAgent string
 }
 
-// LoadConfig reads the config file and fails if a value is missing or empty.
-func LoadConfig(fileName string) (ConfigData, error) {
+// LoadConfig reads envFile (if it exists), then reads the settings from the
+// environment. It fails if one of them is missing or empty.
+func LoadConfig(envFile string) (ConfigData, error) {
+	readEnvFile(envFile)
 
-	var configData ConfigData
+	cfg := ConfigData{
+		Port:      os.Getenv("SERVER_PORT"),
+		StreamURL: os.Getenv("WIKI_URL"),
+		UserAgent: os.Getenv("WIKI_USER_AGENT"),
+	}
+	if strings.TrimSpace(cfg.Port) == "" || strings.TrimSpace(cfg.StreamURL) == "" || strings.TrimSpace(cfg.UserAgent) == "" {
+		return cfg, fmt.Errorf("SERVER_PORT, WIKI_URL and WIKI_USER_AGENT must all be set")
+	}
 
-	// open the file given by the -config flag.
-	file, err := os.Open(fileName)
+	// "7000" becomes ":7000", the form the HTTP server expects
+	if !strings.Contains(cfg.Port, ":") {
+		cfg.Port = ":" + cfg.Port
+	}
+	return cfg, nil
+}
+
+// readEnvFile sets each KEY=VALUE line as an environment variable, unless that
+// variable is already set. "export " at the start of a line is ignored.
+func readEnvFile(path string) {
+	file, err := os.Open(path)
 	if err != nil {
-		return configData, err
+		return // no file: the environment alone is used
 	}
 	defer file.Close()
 
-	err = json.NewDecoder(file).Decode(&configData)
-	if err != nil {
-		return configData, err
-	}
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := strings.TrimPrefix(strings.TrimSpace(scanner.Text()), "export ")
+		key, value, found := strings.Cut(line, "=")
+		if !found {
+			continue
+		}
 
-	var missing []string
-	if strings.TrimSpace(configData.Port) == "" {
-		missing = append(missing, "port")
+		key = strings.TrimSpace(key)
+		value = strings.Trim(strings.TrimSpace(value), `"`)
+		if _, set := os.LookupEnv(key); !set {
+			_ = os.Setenv(key, value)
+		}
 	}
-	if strings.TrimSpace(configData.StreamURL) == "" {
-		missing = append(missing, "stream_url")
-	}
-	if strings.TrimSpace(configData.UserAgent) == "" {
-		missing = append(missing, "user_agent")
-	}
-	if len(missing) > 0 {
-		return configData, fmt.Errorf("missing or empty config values: %s", strings.Join(missing, ", "))
-	}
-
-	return configData, nil
 }

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"flag"
 	"log"
 	"net/http"
 	"time"
@@ -16,14 +15,13 @@ import (
 // retryDelay is how long to wait before connecting to the stream again.
 const retryDelay = 5 * time.Second
 
+// idleTimeout is how long the stream may stay silent before we reconnect.
+const idleTimeout = 30 * time.Second
+
 // main starts the stream reader in the background, then starts the web server.
 func main() {
-	// read the config file name from command line flag -config
-	fileName := flag.String("config", "config.json", "config file name")
-	flag.Parse()
-
-	// load config file
-	configData, err := config.LoadConfig(*fileName)
+	// read the settings from the environment, and from .env if it exists
+	configData, err := config.LoadConfig(".env")
 	if err != nil {
 		log.Fatalf("Failed to load config: %v", err)
 	}
@@ -31,7 +29,7 @@ func main() {
 	st := stats.NewStats()
 
 	// run the stream reader in its own goroutine so it doesn't block the server
-	go stream.ConsumeStream(context.Background(), configData.StreamURL, configData.UserAgent, st, retryDelay)
+	go stream.ConsumeStream(context.Background(), configData.StreamURL, configData.UserAgent, st, retryDelay, idleTimeout)
 
 	log.Printf("Starting server on %s", configData.Port)
 

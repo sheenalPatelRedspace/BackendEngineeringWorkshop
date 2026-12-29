@@ -17,9 +17,9 @@ simple statistics in memory. It uses only the Go standard library.
 
 ```
 ch1-wikipedia/
-  config.json                  # settings: port, stream URL, User-Agent
+  .env.example                 # example settings (committed); copy to .env
   cmd/wikistats/main.go        # wiring only: starts the stream and the server
-  internal/config/config.go    # loads config.json and checks each value
+  internal/config/config.go    # reads .env and environment variables, checks each value
   internal/stats/change.go     # RecentChange: one event
   internal/stats/stats.go      # Stats, Record, Snapshot
   internal/stream/consumer.go  # connects, reconnects, reads and parses lines
@@ -67,8 +67,11 @@ From ch1-wikipedia folder:
 go run ./cmd/wikistats
 ```
 
-The settings come from `config.json` (port, stream URL, User-Agent). The program stops
-at startup if one of them is missing or empty. Use `-config path/to/file.json` to pick another file.
+The settings come from environment variables: `SERVER_PORT`, `WIKI_URL` and
+`WIKI_USER_AGENT`. If a `.env` file exists in this folder, its values are used for any
+variable not already set. Copy `.env.example` to `.env` and put your own contact in
+`WIKI_USER_AGENT`. `.env` is listed in `.gitignore`, so it stays out of the repo. The
+program stops at startup if one of the three is missing or empty.
 
 Then in another terminal:
 
@@ -89,7 +92,7 @@ go test -v -race ./...
 
 ## How it works
 
-1. `main` loads `config.json`, starts `stream.ConsumeStream` in its own goroutine, then starts the web server.
+1. `main` loads the settings, starts `stream.ConsumeStream` in its own goroutine, then starts the web server.
 2. `ConsumeStream` connects, reads the stream line by line, and reconnects after 5 seconds if the connection fails or closes.
 3. Lines starting with `data:` hold the JSON. `parseLine` turns one into a `RecentChange`, and `handleLine` passes it to `Record`.
 4. `Stats` is protected by a `sync.Mutex`, because the stream goroutine writes to it
