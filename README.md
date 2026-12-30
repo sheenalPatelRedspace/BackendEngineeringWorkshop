@@ -8,7 +8,7 @@ simple statistics in memory. It uses only the Go standard library.
 
 ## What it does
 
-- Listens on port `7000`.
+- Listens on port `7000`. (the port is read from the config file)
 - Connects to <https://stream.wikimedia.org/v2/stream/recentchange> in the background.
 - Reads each event, keeps a few counters, and serves them over HTTP.
 - If the stream fails or the server closes it, waits 5 seconds and connects again.
@@ -101,6 +101,75 @@ go test -v -race ./...
    only then the handler encodes the copy as JSON. The server counts map is copied too, so
    a slow client can never block the stream or race with it.
 
-
-
 # Chapter 2: Docker
+
+This chapter is about learning Docker and using it to run the Chapter 1 Wikipedia application inside a container.
+
+## Build Docker image
+
+Run this command from the repository root:
+
+```bash
+docker build -t wiki-stats .
+```
+
+## Run the application
+
+```bash
+docker run --rm -p 7000:7000 --env-file ch1-wikipedia/.env wiki-stats
+```
+
+`--env-file` passes the settings from `ch1-wikipedia/.env` into the container. The file must
+use plain `KEY=VALUE` lines, without `export` or quotes, because Docker reads it that way.
+
+The application will run inside the container on port `7000`.
+
+## Check the endpoints
+
+Check if the application is running:
+
+```bash
+curl http://localhost:7000/status
+```
+
+Check the Wikipedia stream statistics:
+
+```bash
+curl http://localhost:7000/stats
+```
+
+## Run without Docker
+
+Run the application directly using Go:
+
+```bash
+cd ch1-wikipedia
+go run ./cmd/wikistats
+```
+
+## Docker build details
+
+This project uses a multi-stage Docker build.
+
+- **Builder stage:** Uses the Go image to build the application.
+- **Final stage:** Uses `scratch` and copies only the application binary and SSL certificates.
+
+This keeps the final Docker image smaller.
+
+## Image size comparison
+
+| Build type         |  Image size |
+| ------------------ | ----------: |
+| Single-stage build |     1.45 GB |
+| Multi-stage build  | About 15 MB |
+
+## Configuration
+
+The settings come from environment variables: `SERVER_PORT`, `WIKI_URL` and `WIKI_USER_AGENT`.
+They are not copied into the image. Pass them when the container starts with `--env-file`,
+as shown above. Running without Docker, the app reads `ch1-wikipedia/.env` if it exists.
+
+## Note
+
+- Settings are read when the container starts, so changing `.env` does not need an image rebuild.
+- SSL certificates are included because the application connects to Wikimedia using HTTPS.
