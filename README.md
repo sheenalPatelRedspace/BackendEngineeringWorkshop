@@ -116,8 +116,11 @@ docker build -t wiki-stats .
 ## Run the application
 
 ```bash
-docker run --rm -p 7000:7000 wiki-stats
+docker run --rm -p 7000:7000 --env-file ch1-wikipedia/.env wiki-stats
 ```
+
+`--env-file` passes the settings from `ch1-wikipedia/.env` into the container. The file must
+use plain `KEY=VALUE` lines, without `export` or quotes, because Docker reads it that way.
 
 The application will run inside the container on port `7000`.
 
@@ -140,7 +143,8 @@ curl http://localhost:7000/stats
 Run the application directly using Go:
 
 ```bash
-go run ./ch1-wikipedia -config ch1-wikipedia/config.json
+cd ch1-wikipedia
+go run ./cmd/wikistats
 ```
 
 ## Docker build details
@@ -148,7 +152,7 @@ go run ./ch1-wikipedia -config ch1-wikipedia/config.json
 This project uses a multi-stage Docker build.
 
 - **Builder stage:** Uses the Go image to build the application.
-- **Final stage:** Uses `scratch` and copies only the application binary, SSL certificates and config file.
+- **Final stage:** Uses `scratch` and copies only the application binary and SSL certificates.
 
 This keeps the final Docker image smaller.
 
@@ -161,21 +165,11 @@ This keeps the final Docker image smaller.
 
 ## Configuration
 
-The application settings are stored in:
-
-`ch1-wikipedia/config.json`
-
-The config file contains:
-
-- **port**: Port on which the server listens.
-- **stream_url**: Wikimedia Recent Changes stream URL.
-- **user_agent**: User-Agent value used when connecting to the stream.
-
-The application uses the `-config` flag to specify which config file to load.
-
-By default, it looks for `config.json` in the current working directory.
+The settings come from environment variables: `SERVER_PORT`, `WIKI_URL` and `WIKI_USER_AGENT`.
+They are not copied into the image. Pass them when the container starts with `--env-file`,
+as shown above. Running without Docker, the app reads `ch1-wikipedia/.env` if it exists.
 
 ## Note
 
-- Config is copied into the image. If the config settings change, the Docker image needs to be rebuilt.
+- Settings are read when the container starts, so changing `.env` does not need an image rebuild.
 - SSL certificates are included because the application connects to Wikimedia using HTTPS.

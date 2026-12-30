@@ -14,7 +14,7 @@ COPY ch1-wikipedia/ ./ch1-wikipedia/
 
 # Build the Go application and create an executable named wiki-stat
 # CGO_ENABLED=0 tells Go to build a fully self-contained program
-RUN CGO_ENABLED=0 go build -o wiki-stat ./ch1-wikipedia
+RUN CGO_ENABLED=0 go build -o wiki-stat ./ch1-wikipedia/cmd/wikistats
 
 
 
@@ -29,8 +29,5 @@ COPY --from=builder /app/wiki-stat /app/wiki-stat
 # Copy SSL certificates from the builder stage so the application can make secure HTTPS connections
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 
-# Copy config file
-COPY --from=builder /app/ch1-wikipedia/config.json /ch1-wikipedia/config.json
-
 # Run the application when the container starts
-CMD ["/app/wiki-stat", "-config=/ch1-wikipedia/config.json"]
+CMD ["/app/wiki-stat"]
